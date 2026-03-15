@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <!-- iPad等でのズームを防止し、アプリのような操作感にするためのviewport設定 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>三角比タイムアタック</title>
+    
+    <!-- Tailwind CSS (スタイリング用) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- KaTeX (TeX数式描画用) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+
+    <style>
+        /* タッチデバイス向けの最適化 */
+        body {
+            touch-action: manipulation; /* ダブルタップズーム防止 */
+            user-select: none; /* テキスト選択防止 */
+            -webkit-tap-highlight-color: transparent; /* タップ時のハイライト除去 */
+        }
+        /* KaTeXの数式をボタン内で見やすくする調整 */
+        .katex-display {
+            margin: 0 !important;
+        }
+        .choice-btn .katex {
+            font-size: 1.5em; /* 選択肢の数式を大きく */
+        }
+        #question-display .katex {
+            font-size: 2.5em; /* 問題の数式を大きく */
+        }
+        /* ボタンのデフォルトスタイルと遷移アニメーション */
+        .choice-btn {
+            transition: all 0.2s ease;
+        }
+        .choice-btn:active:not(:disabled) {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans h-screen flex flex-col items-center justify-center p-4">
+
+    <!-- アプリケーションコンテナ -->
+    <div id="app-container" class="bg-white rounded-3xl shadow-xl w-full max-w-3xl overflow-hidden p-6 md:p-10 flex flex-col h-full max-h-[850px] relative">
+        
+        <!-- ヘッダー (タイマーとスコア) -->
+        <div class="flex justify-between items-center mb-6 text-2xl font-bold border-b-2 border-slate-100 pb-4">
+            <div class="flex items-center space-x-2 text-blue-600">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span>残り時間: <span id="time-display" class="tabular-nums">60</span>秒</span>
+            </div>
+            <div class="flex items-center space-x-2 text-green-600">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span>スコア: <span id="score-display" class="tabular-nums">0</span></span>
+            </div>
+        </div>
+
+        <!-- 画面1: スタート画面 -->
+        <div id="screen-start" class="flex-1 flex flex-col items-center justify-center">
+            <div class="bg-blue-50 text-blue-600 px-4 py-1 rounded-full text-sm font-bold mb-4">高校数学演習</div>
+            <h1 class="text-4xl md:text-6xl font-black mb-4 py-2 text-center text-slate-800 leading-normal">三角比<br><span class="text-blue-600">タイムアタック</span></h1>
+            <p class="text-lg md:text-xl text-slate-500 mb-6 text-center leading-relaxed">
+                60秒間で何問正解できるか挑戦！<br>
+                度数法(°)と弧度法(rad)が混ざって出題されます。<br>
+                <span class="text-sm text-red-400">※間違えると少しタイムロスになります</span>
+            </p>
+            <input type="text" id="nickname" placeholder="ニックネームを入力 (任意)" class="mb-8 px-4 py-3 rounded-xl border-2 border-slate-300 text-xl text-center focus:outline-none focus:border-blue-500 w-full max-w-xs transition-colors" maxlength="10">
+            <button id="btn-start" class="bg-blue-600 hover:bg-blue-700 text-white text-3xl font-bold py-4 px-16 rounded-full shadow-lg transition-transform transform active:scale-95 w-full md:w-auto">
+                スタート！
+            </button>
+        </div>
+
+        <!-- 画面2: プレイ画面 -->
+        <div id="screen-play" class="flex-1 flex flex-col hidden">
+            <!-- 問題表示エリア -->
+            <div class="flex-1 flex flex-col items-center justify-center mb-4">
+                <div id="question-display" class="text-center min-h-[120px] flex items-center justify-center">
+                    <!-- ここにKaTeXで問題が表示される -->
+                </div>
+                
+                <!-- フィードバック（正解・不正解表示） -->
+                <div id="feedback-display" class="text-2xl font-bold h-10 mt-4 flex items-center justify-center transition-opacity duration-200 opacity-0">
+                    <!-- ここにフィードバックが表示される -->
+                </div>
+            </div>
+
+            <!-- 選択肢ボタン (2x2グリッド) -->
+            <div class="grid grid-cols-2 gap-4 md:gap-6 h-72">
+                <button class="choice-btn bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-2xl shadow-sm border-2 border-slate-200 flex items-center justify-center"></button>
+                <button class="choice-btn bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-2xl shadow-sm border-2 border-slate-200 flex items-center justify-center"></button>
+                <button class="choice-btn bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-2xl shadow-sm border-2 border-slate-200 flex items-center justify-center"></button>
+                <button class="choice-btn bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-2xl shadow-sm border-2 border-slate-200 flex items-center justify-center"></button>
+            </div>
+        </div>
+
+        <!-- 画面3: 結果画面 -->
+        <div id="screen-result" class="flex-1 flex flex-col items-center justify-center hidden">
+            <h2 class="text-3xl md:text-4xl font-bold mb-2 text-slate-700">タイムアップ！</h2>
+            <div class="text-xl mb-1 text-slate-500">あなたの正解数は...</div>
+            <div class="text-[5rem] font-black text-blue-600 mb-1 leading-none flex items-baseline gap-2">
+                <span id="final-score">0</span><span class="text-2xl font-bold text-slate-600">問</span>
+            </div>
+            
+            <!-- ランキング表示エリア -->
+            <div class="w-full max-w-md bg-slate-50 rounded-xl p-4 mt-4 mb-6 overflow-hidden flex flex-col h-48 border border-slate-200 shadow-inner">
+                <h3 class="text-lg font-bold text-center mb-2 border-b pb-1 text-slate-700">🏆 ランキング (Top 10)</h3>
+                <ul id="ranking-list" class="space-y-1 overflow-y-auto flex-1 px-1">
+                    <li class="text-center text-slate-400 py-4">読み込み中...</li>
+                </ul>
+            </div>
+            
+            <button id="btn-retry" class="bg-green-500 hover:bg-green-600 text-white text-2xl font-bold py-4 px-12 rounded-full shadow-lg transition-transform transform active:scale-95 w-full md:w-auto">
+                もう一度挑戦する
+            </button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            // =========================================================
+            // 【重要】ここに、GASで発行されたウェブアプリのURLを貼り付けてください
+            // =========================================================
+            const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwyIfGA0YF6dnx_tJ5g2dW2fBRZv0ZEr3s1c6pgGSKVUEGw9TevuZ3Fe982NHYmJCzr/exec"; 
+
+            // ランキングデータの取得と表示
+            async function fetchRanking() {
+                const list = document.getElementById('ranking-list');
+                
+                if (GAS_WEB_APP_URL === "ここにGASのURLを貼り付けます") {
+                    list.innerHTML = '<li class="text-center text-red-500 py-2 text-sm">※スプレッドシートのURLが未設定です</li>';
+                    return;
+                }
+
+                try {
+                    const response = await fetch(GAS_WEB_APP_URL);
+                    const scores = await response.json();
+                    renderRanking(scores);
+                } catch (e) {
+                    console.error("Ranking fetch error:", e);
+                    list.innerHTML = '<li class="text-center text-red-400 py-2">ランキングの取得に失敗しました</li>';
+                }
+            }
+
+            // スコアの送信
+            async function saveScore(name, score) {
+                if (!GAS_WEB_APP_URL || GAS_WEB_APP_URL === "ここにGASのURLを貼り付けます") return;
+                
+                try {
+                    await fetch(GAS_WEB_APP_URL, {
+                        method: 'POST',
+                        // エラー回避のため text/plain で送信します（GAS側で受け取れます）
+                        headers: {
+                            'Content-Type': 'text/plain',
+                        },
+                        body: JSON.stringify({
+                            name: name,
+                            score: score
+                        })
+                    });
+                } catch (e) {
+                    console.error("Score save error:", e);
+                }
+            }
+
+            // ランキング描画
+            function renderRanking(scores) {
+                const list = document.getElementById('ranking-list');
+                list.innerHTML = '';
+                
+                if (!scores || scores.length === 0) {
+                    list.innerHTML = '<li class="text-center text-slate-400 py-4">まだ記録がありません</li>';
+                    return;
+                }
+
+                scores.forEach((s, index) => {
+                    const li = document.createElement('li');
+                    li.className = "flex justify-between items-center bg-white p-2 rounded-lg shadow-sm";
+                    
+                    let rankStr = `${index + 1}位`;
+                    if (index === 0) rankStr = '🥇 1位';
+                    if (index === 1) rankStr = '🥈 2位';
+                    if (index === 2) rankStr = '🥉 3位';
+
+                    li.innerHTML = `
+                        <div class="flex items-center gap-2 overflow-hidden">
+                            <span class="font-bold w-12 text-slate-500 text-sm shrink-0">${rankStr}</span>
+                            <span class="font-bold text-slate-800 truncate" title="${s.name}">${s.name}</span>
+                        </div>
+                        <span class="font-black text-blue-600 shrink-0 ml-2">${s.score}問</span>
+                    `;
+                    list.appendChild(li);
+                });
+            }
+
+            // --- データ定義 ---
+            
+            // 対象となる角度のデータ (度数法, 弧度法のTeX, 数値)
+            const angles = [
+                { deg: "0^\\circ", rad: "0", val: 0 },
+                { deg: "30^\\circ", rad: "\\frac{\\pi}{6}", val: 30 },
+                { deg: "45^\\circ", rad: "\\frac{\\pi}{4}", val: 45 },
+                { deg: "60^\\circ", rad: "\\frac{\\pi}{3}", val: 60 },
+                { deg: "90^\\circ", rad: "\\frac{\\pi}{2}", val: 90 },
+                { deg: "120^\\circ", rad: "\\frac{2\\pi}{3}", val: 120 },
+                { deg: "135^\\circ", rad: "\\frac{3\\pi}{4}", val: 135 },
+                { deg: "150^\\circ", rad: "\\frac{5\\pi}{6}", val: 150 },
+                { deg: "180^\\circ", rad: "\\pi", val: 180 },
+                { deg: "210^\\circ", rad: "\\frac{7\\pi}{6}", val: 210 },
+                { deg: "225^\\circ", rad: "\\frac{5\\pi}{4}", val: 225 },
+                { deg: "240^\\circ", rad: "\\frac{4\\pi}{3}", val: 240 },
+                { deg: "270^\\circ", rad: "\\frac{3\\pi}{2}", val: 270 },
+                { deg: "300^\\circ", rad: "\\frac{5\\pi}{3}", val: 300 },
+                { deg: "315^\\circ", rad: "\\frac{7\\pi}{4}", val: 315 },
+                { deg: "330^\\circ", rad: "\\frac{11\\pi}{6}", val: 330 },
+                { deg: "360^\\circ", rad: "2\\pi", val: 360 }
+            ];
+
+            // 選択肢となる全値のプール (TeX形式)
+            const optionsPool = [
+                "0", "1", "-1",
+                "\\frac{1}{2}", "-\\frac{1}{2}",
+                "\\frac{1}{\\sqrt{2}}", "-\\frac{1}{\\sqrt{2}}",
+                "\\frac{\\sqrt{3}}{2}", "-\\frac{\\sqrt{3}}{2}",
+                "\\sqrt{3}", "-\\sqrt{3}",
+                "\\frac{1}{\\sqrt{3}}", "-\\frac{1}{\\sqrt{3}}"
+            ];
+
+            // 三角比の値を返す関数
+            function getTrigValue(func, deg) {
+                if (func === '\\sin') {
+                    switch(deg) {
+                        case 0: case 180: case 360: return "0";
+                        case 90: return "1";
+                        case 270: return "-1";
+                        case 30: case 150: return "\\frac{1}{2}";
+                        case 210: case 330: return "-\\frac{1}{2}";
+                        case 45: case 135: return "\\frac{1}{\\sqrt{2}}";
+                        case 225: case 315: return "-\\frac{1}{\\sqrt{2}}";
+                        case 60: case 120: return "\\frac{\\sqrt{3}}{2}";
+                        case 240: case 300: return "-\\frac{\\sqrt{3}}{2}";
+                    }
+                } else if (func === '\\cos') {
+                    switch(deg) {
+                        case 90: case 270: return "0";
+                        case 0: case 360: return "1";
+                        case 180: return "-1";
+                        case 60: case 300: return "\\frac{1}{2}";
+                        case 120: case 240: return "-\\frac{1}{2}";
+                        case 45: case 315: return "\\frac{1}{\\sqrt{2}}";
+                        case 135: case 225: return "-\\frac{1}{\\sqrt{2}}";
+                        case 30: case 330: return "\\frac{\\sqrt{3}}{2}";
+                        case 150: case 210: return "-\\frac{\\sqrt{3}}{2}";
+                    }
+                } else if (func === '\\tan') {
+                    switch(deg) {
+                        case 0: case 180: case 360: return "0";
+                        case 45: case 225: return "1";
+                        case 135: case 315: return "-1";
+                        case 60: case 240: return "\\sqrt{3}";
+                        case 120: case 300: return "-\\sqrt{3}";
+                        case 30: case 210: return "\\frac{1}{\\sqrt{3}}";
+                        case 150: case 330: return "-\\frac{1}{\\sqrt{3}}";
+                    }
+                }
+                return "0";
+            }
+
+            // --- DOM要素の取得 ---
+            const screenStart = document.getElementById('screen-start');
+            const screenPlay = document.getElementById('screen-play');
+            const screenResult = document.getElementById('screen-result');
+            
+            const btnStart = document.getElementById('btn-start');
+            const btnRetry = document.getElementById('btn-retry');
+            const choiceBtns = document.querySelectorAll('.choice-btn');
+            
+            const timeDisplay = document.getElementById('time-display');
+            const scoreDisplay = document.getElementById('score-display');
+            const finalScoreDisplay = document.getElementById('final-score');
+            
+            const questionDisplay = document.getElementById('question-display');
+            const feedbackDisplay = document.getElementById('feedback-display');
+
+            // --- ゲーム状態管理 ---
+            let score = 0;
+            let timeLeft = 60; // 制限時間を60秒に
+            let timerInterval;
+            let currentCorrectAnswer = "";
+            let isAnimating = false;
+            let currentPlayerName = "";
+
+            // --- ユーティリティ関数 ---
+            
+            // TeXを描画するラッパー
+            function renderTex(texString, element) {
+                katex.render(texString, element, {
+                    displayMode: true,
+                    throwOnError: false
+                });
+            }
+
+            // 配列をシャッフル
+            function shuffle(array) {
+                let currentIndex = array.length, randomIndex;
+                while (currentIndex != 0) {
+                    randomIndex = Math.floor(Math.random() * currentIndex);
+                    currentIndex--;
+                    [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
+                }
+                return array;
+            }
+
+            // --- ゲームロジック ---
+
+            function startGame() {
+                // ニックネームの取得
+                const nameInput = document.getElementById('nickname').value.trim();
+                currentPlayerName = nameInput !== "" ? nameInput : "名無し";
+
+                score = 0;
+                timeLeft = 60; // 60秒で開始
+                updateScoreDisplay();
+                updateTimeDisplay();
+                
+                screenStart.classList.add('hidden');
+                screenResult.classList.add('hidden');
+                screenPlay.classList.remove('hidden');
+                
+                feedbackDisplay.style.opacity = '0';
+                
+                nextQuestion();
+                
+                timerInterval = setInterval(() => {
+                    timeLeft--;
+                    updateTimeDisplay();
+                    if (timeLeft <= 0) {
+                        endGame();
+                    }
+                }, 1000);
+            }
+
+            function nextQuestion() {
+                isAnimating = false;
+                
+                // ボタンのスタイルをリセット
+                choiceBtns.forEach(btn => {
+                    btn.className = 'choice-btn bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-2xl shadow-sm border-2 border-slate-200 flex items-center justify-center';
+                    btn.disabled = false;
+                });
+                feedbackDisplay.style.opacity = '0';
+
+                // 出題の決定
+                const funcs = ['\\sin', '\\cos', '\\tan'];
+                let func = funcs[Math.floor(Math.random() * funcs.length)];
+                
+                let angleObj;
+                // tan90°, tan270°は定義されないため除外
+                do {
+                    angleObj = angles[Math.floor(Math.random() * angles.length)];
+                } while (func === '\\tan' && (angleObj.val === 90 || angleObj.val === 270));
+
+                // 表示形式 (度数法 or 弧度法)
+                const isRad = Math.random() < 0.5;
+                const angleStr = isRad ? angleObj.rad : angleObj.deg;
+                
+                // 問題のTeX文字列作成
+                const questionTex = `${func} ${angleStr} = ?`;
+                renderTex(questionTex, questionDisplay);
+
+                // 正解の取得
+                currentCorrectAnswer = getTrigValue(func, angleObj.val);
+
+                // 選択肢の生成
+                let options = [currentCorrectAnswer];
+                let availableDummies = optionsPool.filter(opt => opt !== currentCorrectAnswer);
+                availableDummies = shuffle(availableDummies);
+                
+                options.push(availableDummies[0]);
+                options.push(availableDummies[1]);
+                options.push(availableDummies[2]);
+                
+                options = shuffle(options);
+
+                // ボタンに選択肢をセット
+                choiceBtns.forEach((btn, index) => {
+                    btn.dataset.answer = options[index];
+                    renderTex(options[index], btn);
+                });
+            }
+
+            function checkAnswer(selectedBtn) {
+                if (isAnimating) return;
+                isAnimating = true;
+                
+                // 全ボタンの入力を無効化
+                choiceBtns.forEach(btn => btn.disabled = true);
+                
+                const selectedAnswer = selectedBtn.dataset.answer;
+                
+                if (selectedAnswer === currentCorrectAnswer) {
+                    // 正解の処理
+                    score++;
+                    updateScoreDisplay();
+                    
+                    selectedBtn.classList.remove('bg-slate-50', 'border-slate-200', 'text-slate-800');
+                    selectedBtn.classList.add('bg-green-100', 'border-green-500', 'text-green-700');
+                    
+                    // 正解時はテンポよく次へ
+                    setTimeout(nextQuestion, 300);
+                } else {
+                    // 不正解の処理
+                    selectedBtn.classList.remove('bg-slate-50', 'border-slate-200', 'text-slate-800');
+                    selectedBtn.classList.add('bg-red-100', 'border-red-500', 'text-red-700');
+                    
+                    // 正解のボタンを緑色でハイライト
+                    choiceBtns.forEach(btn => {
+                        if (btn.dataset.answer === currentCorrectAnswer) {
+                            btn.classList.remove('bg-slate-50', 'border-slate-200', 'text-slate-800');
+                            btn.classList.add('bg-green-100', 'border-green-500', 'text-green-700');
+                        }
+                    });
+
+                    // 誤答フィードバックの表示
+                    feedbackDisplay.innerHTML = `<span class="text-red-500">❌ 違います。正解は </span><span id="correct-answer-tex" class="mx-2 text-green-600"></span>`;
+                    renderTex(currentCorrectAnswer, document.getElementById('correct-answer-tex'));
+                    feedbackDisplay.style.opacity = '1';
+
+                    // 不正解時はしっかり確認させるため、長めに待機 (1.5秒)
+                    setTimeout(nextQuestion, 1500);
+                }
+            }
+
+            async function endGame() {
+                clearInterval(timerInterval);
+                screenPlay.classList.add('hidden');
+                screenResult.classList.remove('hidden');
+                finalScoreDisplay.textContent = score;
+
+                // ランキング表示を一旦リセット
+                document.getElementById('ranking-list').innerHTML = '<li class="text-center text-slate-400 py-4">読み込み中...</li>';
+
+                // 1問以上正解していれば、GAS(スプレッドシート)へスコアを送信
+                if (score > 0) {
+                    await saveScore(currentPlayerName, score);
+                }
+                
+                // スコア送信完了後、ランキングを再取得して表示
+                await fetchRanking();
+            }
+
+            function updateTimeDisplay() {
+                timeDisplay.textContent = timeLeft;
+                if(timeLeft <= 5) {
+                    timeDisplay.parentElement.classList.replace('text-blue-600', 'text-red-500');
+                } else {
+                    timeDisplay.parentElement.classList.replace('text-red-500', 'text-blue-600');
+                }
+            }
+
+            function updateScoreDisplay() {
+                scoreDisplay.textContent = score;
+            }
+
+            // --- イベントリスナー ---
+            
+            btnStart.addEventListener('click', startGame);
+            btnRetry.addEventListener('click', startGame);
+            
+            choiceBtns.forEach(btn => {
+                // 'click' と 'touchstart' 両方で反応を良くする
+                btn.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    checkAnswer(this);
+                });
+            });
+
+            // 初期化（裏でKaTeXのレンダリングを済ませておく）
+            renderTex("\\sin \\theta", questionDisplay);
+        });
+    </script>
+</body>
+</html>
